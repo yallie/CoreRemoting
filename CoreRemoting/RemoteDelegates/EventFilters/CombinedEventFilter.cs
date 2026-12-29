@@ -37,9 +37,28 @@ public class CombinedEventFilter : IEventFilter
     /// <inheritdoc />
     public bool AllowInvocation(params object[] parameters)
     {
+        return AllowInvocation(parameters, 0);
+    }
+
+    private bool AllowInvocation(object[] parameters, int depth)
+    {
+        // fail closed on cyclic or pathologically deep filter graphs instead of
+        // letting the recursion blow the stack (a StackOverflowException is
+        // not catchable and would terminate the process)
+        if (depth > EventFilter.MaxFilterDepth)
+            return false;
+
         foreach (var filter in EventFilters ?? [])
         {
-            if (filter != null && !filter.AllowInvocation(parameters))
+            if (filter == null)
+                continue;
+
+            if (filter is CombinedEventFilter combined)
+            {
+                if (!combined.AllowInvocation(parameters, depth + 1))
+                    return false;
+            }
+            else if (!filter.AllowInvocation(parameters))
             {
                 return false;
             }

@@ -14,6 +14,16 @@ namespace CoreRemoting.RemoteDelegates.EventFilters;
 public static class EventFilter
 {
     /// <summary>
+    /// Maximum allowed depth of nested combined filters.
+    /// Prevents stack overflow on cyclic or pathologically deep filter graphs.
+    /// </summary>
+    internal const int MaxFilterDepth = 32;
+
+    private static string DepthExceededMessage =>
+        $"Event filter graph exceeds maximum depth of {MaxFilterDepth}. " +
+        "The filter is likely cyclic.";
+
+    /// <summary>
     /// Custom delegate-based event filter bindings.
     /// </summary>
     private static readonly ConditionalWeakTable<Delegate, IEventFilter> _bindings = new();
@@ -88,8 +98,17 @@ public static class EventFilter
     public static bool Contains<TEventFilter>(this IEventFilter filter)
         where TEventFilter : IEventFilter
     {
+        return ContainsInternal<TEventFilter>(filter, 0);
+    }
+
+    private static bool ContainsInternal<TEventFilter>(IEventFilter filter, int depth)
+        where TEventFilter : IEventFilter
+    {
         if (filter == null)
             return false;
+
+        if (depth > MaxFilterDepth)
+            throw new SerializationException(DepthExceededMessage);
 
         if (filter is TEventFilter)
             return true;
@@ -98,7 +117,7 @@ public static class EventFilter
         {
             foreach (var inner in combined.EventFilters)
             {
-                if (inner.Contains<TEventFilter>())
+                if (ContainsInternal<TEventFilter>(inner, depth + 1))
                     return true;
             }
         }
@@ -113,8 +132,16 @@ public static class EventFilter
     /// </summary>
     public static void EnsureRegistered(this IEventFilter filter)
     {
+        EnsureRegisteredInternal(filter, 0);
+    }
+
+    private static void EnsureRegisteredInternal(IEventFilter filter, int depth)
+    {
         if (filter == null)
             return;
+
+        if (depth > MaxFilterDepth)
+            throw new SerializationException(DepthExceededMessage);
 
         if (!EventFilterRegistry.IsRegistered(filter.GetType()))
             throw new SerializationException(
@@ -124,7 +151,7 @@ public static class EventFilter
         if (filter is CombinedEventFilter combined && combined.EventFilters != null)
         {
             foreach (var inner in combined.EventFilters)
-                inner.EnsureRegistered();
+                EnsureRegisteredInternal(inner, depth + 1);
         }
     }
 
@@ -179,8 +206,17 @@ public static class EventFilter
     /// </summary>
     public static IEventFilter ResolveAutoSessionFilter(this IEventFilter filter, Guid sessionId)
     {
+        return ResolveAutoSessionFilterInternal(filter, sessionId, 0);
+    }
+
+    private static IEventFilter ResolveAutoSessionFilterInternal(
+        IEventFilter filter, Guid sessionId, int depth)
+    {
         if (filter == null)
             return null;
+
+        if (depth > MaxFilterDepth)
+            throw new SerializationException(DepthExceededMessage);
 
         if (filter is SessionEventFilter { IsAutoAttached: true })
             return new SessionEventFilter(sessionId);
@@ -188,7 +224,7 @@ public static class EventFilter
         if (filter is CombinedEventFilter combined && combined.EventFilters != null)
         {
             var resolved = combined.EventFilters
-                .Select(f => f.ResolveAutoSessionFilter(sessionId))
+                .Select(f => ResolveAutoSessionFilterInternal(f, sessionId, depth + 1))
                 .ToArray();
 
             return new CombinedEventFilter(resolved);
