@@ -7,6 +7,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using CoreRemoting.Threading;
+using CoreRemoting.Toolbox;
 
 namespace CoreRemoting.RemoteDelegates;
 
@@ -43,7 +44,7 @@ public class SafeDynamicInvoker : IDelegateInvoker
             var argsParameter = Expression.Parameter(typeof(object[]), "args");
 
             // Building parameters for the real delegate
-            var delegateMethod = delegateType.GetMethod("Invoke");
+            var delegateMethod = delegateType.GetInvokeMethod();
             var delegateParameters = delegateMethod.GetParameters();
             var paramExpressions = new List<Expression>();
             for (var index = 0; index < delegateParameters.Length; index++)

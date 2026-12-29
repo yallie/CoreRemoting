@@ -159,6 +159,7 @@ The registry uses `Type.FullName` as the wire key by default. Two filter types w
 
 ### Notes and limitations
 
+- **Session filter is not access control.** The filter is chosen by the client and sent to the server as-is; the server does not verify that the client is entitled to the filter it sent. A malicious client can subscribe without a session filter, or with a filter matching another session's id. If events must be isolated between clients for security reasons (not just for traffic optimization), enforce that on the service side — for example, check the caller's identity in the method that raises the event, or do not expose broadcast events to untrusted clients in the first place.
 - **Filters are pure predicates.** `AllowInvocation` should not modify the event arguments — the same argument array is shared by all subscriptions for that event, so mutating it from one filter would affect the others.
 - **Callback delegates** (client delegates passed as method parameters, see [Events and Callbacks](Events-and-Callbacks)) also support server-side filtering just like event handlers.
 - **Generic filter types** (`MyFilter<T>`) are not supported — use non-generic filter types.

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using CoreRemoting.Serialization;
+using CoreRemoting.Toolbox;
 
 namespace CoreRemoting.RemoteDelegates.EventFilters;
 
@@ -11,6 +12,9 @@ namespace CoreRemoting.RemoteDelegates.EventFilters;
 /// </summary>
 public static class EventFilter
 {
+    /// <summary>
+    /// Custom delegate-based event filter bindings.
+    /// </summary>
     private static readonly ConditionalWeakTable<Delegate, IEventFilter> _bindings = new();
 
     /// <summary>
@@ -103,11 +107,20 @@ public static class EventFilter
 
     /// <summary>
     /// Determines whether the given event handler is bound to a session.
-    /// Returns true when any parameter type is assignable to <see cref="SessionEventArgs"/>.
+    /// Returns true when any parameter type in the delegate's Invoke signature
+    /// is assignable to <see cref="SessionEventArgs"/>.
     /// </summary>
     public static bool IsSessionBoundEvent(this Delegate eventHandler)
     {
-        var parameters = eventHandler?.Method?.GetParameters();
+        if (eventHandler == null)
+            return false;
+
+        // check the delegate type's Invoke signature, not the method's parameters:
+        // a contravariant handler (e.g. void OnAny(object, EventArgs) assigned to
+        // EventHandler<SessionEventArgs>) has EventArgs in Method.GetParameters()
+        // but the delegate itself is still session-bound
+        var invokeMethod = eventHandler.GetType().GetInvokeMethod();
+        var parameters = invokeMethod?.GetParameters();
         if (parameters == null)
             return false;
 

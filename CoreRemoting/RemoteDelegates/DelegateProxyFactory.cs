@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using CoreRemoting.Toolbox;
 
 namespace CoreRemoting.RemoteDelegates;
 
@@ -36,7 +37,7 @@ public class DelegateProxyFactory : IDelegateProxyFactory
         if (delegateType.IsGenericTypeDefinition)
             throw new ArgumentException($"Open generic delegate type '{delegateType}' is not supported.", nameof(delegateType));
 
-        var invokeMethod = delegateType.GetMethod("Invoke");
+        var invokeMethod = delegateType.GetInvokeMethod();
 
         if (invokeMethod == null)
             throw new NotSupportedException("Provided delegate type has no 'Invoke' method.");
@@ -51,7 +52,7 @@ public class DelegateProxyFactory : IDelegateProxyFactory
 
     private static DynamicMethod BuildDynamicMethod(Type delegateType)
     {
-        var invokeMethod = delegateType.GetMethod("Invoke");
+        var invokeMethod = delegateType.GetInvokeMethod();
         var interceptorType = typeof(DelegateProxy);
 
         var interceptMethod = interceptorType.GetMethod(

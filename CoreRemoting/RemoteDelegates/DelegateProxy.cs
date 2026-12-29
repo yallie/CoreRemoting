@@ -32,7 +32,7 @@ public sealed class DelegateProxy : IDelegateProxy
         // precompute the value returned by a disposed proxy for the delegate's
         // return type (null for void/reference types, boxed default for value types)
         _disposedReturnValue =
-            delegateType.GetMethod("Invoke")?.ReturnType.GetDefaultValue();
+            delegateType.GetInvokeMethod()?.ReturnType.GetDefaultValue();
 
         ProxiedDelegate = dynamicMethod.CreateDelegate(delegateType, this);
     }

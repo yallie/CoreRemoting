@@ -194,7 +194,7 @@ public class ServiceEventHub
         public DelegateHolder(IDelegateInvoker delegateInvoker)
         {
             // create default return value for the delegate
-            DefaultReturnValue = typeof(T).GetMethod("Invoke").ReturnType.GetDefaultValue();
+            DefaultReturnValue = typeof(T).GetInvokeMethod().ReturnType.GetDefaultValue();
             DelegateInvoker = delegateInvoker;
         }
 
@@ -242,7 +242,7 @@ public class ServiceEventHub
 
             // reflect delegate type to get parameters and method return type
             var delegateType = typeof(TDelegate);
-            var invokeMethod = delegateType.GetMethod("Invoke");
+            var invokeMethod = delegateType.GetInvokeMethod();
 
             // figure out parameters
             var paramTypeList = invokeMethod.GetParameters().Select(p => p.ParameterType).ToList();

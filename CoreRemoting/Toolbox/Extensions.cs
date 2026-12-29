@@ -96,6 +96,35 @@ public static class Extensions
     }
 
     /// <summary>
+    /// Gets the Invoke method of a delegate type, or null if the type
+    /// does not define an Invoke method.
+    /// </summary>
+    /// <param name="type">Type to inspect.</param>
+    /// <returns>Invoke method of the delegate type, or null.</returns>
+    public static MethodInfo GetInvokeMethod(this Type type)
+    {
+        if (type == null)
+            throw new ArgumentNullException(nameof(type));
+
+        return type.GetMethod(nameof(EventHandler.Invoke));
+    }
+
+    /// <summary>
+    /// Gets the Invoke method of the delegate's type.
+    /// </summary>
+    /// <param name="delegate">Delegate instance.</param>
+    /// <returns>Invoke method of the delegate type.</returns>
+    public static MethodInfo GetInvokeMethod(this Delegate @delegate)
+    {
+        if (@delegate == null)
+            throw new ArgumentNullException(nameof(@delegate));
+
+        return @delegate.GetType().GetInvokeMethod()
+            ?? throw new InvalidOperationException(
+                $"Type '{@delegate.GetType().FullName}' has no Invoke method");
+    }
+
+    /// <summary>
     /// Checks if the given type is LINQ expression type.
     /// </summary>
     /// <param name="type">The type.</param>

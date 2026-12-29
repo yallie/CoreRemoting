@@ -337,6 +337,30 @@ public class EventFilterExtensionsTests
         Assert.Same(filter, resolved);
     }
 
+    private static void ContravariantHandler(object sender, EventArgs e) { }
+
+    [Fact]
+    public void IsSessionBoundEvent_returns_true_for_contravariant_handler()
+    {
+        // method group conversion via contravariance:
+        // EventHandler<SessionEventArgs> accepts a method taking EventArgs
+        EventHandler<SessionEventArgs> h = ContravariantHandler;
+
+        Assert.True(h.IsSessionBoundEvent());
+    }
+
+    [Fact]
+    public void WithAutoSessionFilter_attaches_filter_for_contravariant_handler()
+    {
+        EventHandler<SessionEventArgs> h = ContravariantHandler;
+
+        var filter = h.WithAutoSessionFilter();
+
+        Assert.NotNull(filter);
+        var sessionFilter = Assert.IsType<SessionEventFilter>(filter);
+        Assert.True(sessionFilter.IsAutoAttached);
+    }
+
     // --- TryGetBoundFilter ---
 
     [Fact]

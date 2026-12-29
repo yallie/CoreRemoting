@@ -472,4 +472,51 @@ public partial class RpcTests
 
         CheckServerErrorCount();
     }
+
+    private sealed class ContravariantTarget
+    {
+        public readonly AsyncCounter Counter = new();
+        public void OnEvent(object sender, EventArgs e) => Counter.Increment();
+    }
+
+    [Fact]
+    [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
+    public async Task Contravariant_session_handler_gets_auto_session_filter()
+    {
+        using var ctx = ValidationSyncContext.Install();
+        using var client1 = CreateConnectedClient();
+        using var client2 = CreateConnectedClient();
+
+        var proxy1 = client1.CreateProxy<ITestService>(EventFilterServiceName);
+        var proxy2 = client2.CreateProxy<ITestService>(EventFilterServiceName);
+        var hub = _serverFixture.Server.ServiceRegistry
+            .GetServiceRegistration(EventFilterServiceName).EventHub;
+
+        var target1 = new ContravariantTarget();
+        var target2 = new ContravariantTarget();
+
+        // contravariant method group: (object, EventArgs) assigned to EventHandler<SessionEventArgs>
+        EventHandler<SessionEventArgs> h1 = target1.OnEvent;
+        EventHandler<SessionEventArgs> h2 = target2.OnEvent;
+
+        proxy1.SessionEvent += h1;
+        proxy2.SessionEvent += h2;
+
+        await WaitUntilAsync(
+            () => hub.GetHandlerCount(nameof(ITestService.SessionEvent)) == 2,
+            TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+
+        // client1 fires — only client1 receives
+        proxy1.FireSessionEvent();
+        await target1.Counter.WaitForValue(1).Timeout(5).ConfigureAwait(false);
+        Assert.False(await target2.Counter.WaitForValue(1).Expire(0.5).ConfigureAwait(false));
+
+        // client2 fires — only client2 receives
+        proxy2.FireSessionEvent();
+        await target2.Counter.WaitForValue(1).Timeout(5).ConfigureAwait(false);
+        Assert.False(await target1.Counter.WaitForValue(2).Expire(0.5).ConfigureAwait(false));
+        Assert.Equal(1, target1.Counter.Value);
+
+        CheckServerErrorCount();
+    }
 }

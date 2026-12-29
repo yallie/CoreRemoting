@@ -97,7 +97,7 @@ internal static class RemotingClientExtensions
             return false;
         }
 
-        var delegateReturnType = argumentType.GetMethod("Invoke")?.ReturnType;
+        var delegateReturnType = argumentType.GetInvokeMethod()?.ReturnType;
 
         if (delegateReturnType != null && delegateReturnType != typeof(void))
             throw new NotSupportedException("Only void delegates are supported.");

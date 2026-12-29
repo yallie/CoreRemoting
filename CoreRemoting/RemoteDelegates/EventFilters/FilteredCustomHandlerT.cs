@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Linq;
 using System.Linq.Expressions;
+using CoreRemoting.Toolbox;
 
 namespace CoreRemoting.RemoteDelegates.EventFilters;
 
@@ -51,11 +52,9 @@ internal class FilteredCustomHandler<TDelegate> : IFilteredEventHandler where TD
     private TDelegate BuildTypedInvoke()
     {
         var delegateType = typeof(TDelegate);
-        var invokeMethod = delegateType.GetMethod("Invoke");
+        var invokeMethod = delegateType.GetInvokeMethod();
         if (invokeMethod == null)
-        {
-            throw new InvalidOperationException($"type '{delegateType.Name}' is not a delegate");
-        }
+            throw new InvalidOperationException($"Type '{delegateType.Name}' is not a delegate");
 
         var parameters = invokeMethod.GetParameters();
         var returnType = invokeMethod.ReturnType;
@@ -105,7 +104,7 @@ internal class FilteredCustomHandler<TDelegate> : IFilteredEventHandler where TD
         {
             var resultVar = Expression.Variable(returnType, "result");
             body = Expression.Block(
-                new[] { resultVar },
+                [resultVar],
                 Expression.IfThen(shouldCall, Expression.Assign(resultVar, handlerCall)),
                 resultVar);
         }
