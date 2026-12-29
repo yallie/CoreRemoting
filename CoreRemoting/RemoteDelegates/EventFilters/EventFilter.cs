@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.Serialization;
 using CoreRemoting.Serialization;
 using CoreRemoting.Toolbox;
 
@@ -103,6 +104,28 @@ public static class EventFilter
         }
 
         return false;
+    }
+
+    /// <summary>
+    /// Throws a <see cref="SerializationException"/> if this filter
+    /// or any filter nested in a <see cref="CombinedEventFilter"/>
+    /// is not registered in <see cref="EventFilterRegistry"/>.
+    /// </summary>
+    public static void EnsureRegistered(this IEventFilter filter)
+    {
+        if (filter == null)
+            return;
+
+        if (!EventFilterRegistry.IsRegistered(filter.GetType()))
+            throw new SerializationException(
+                $"Event filter type '{filter.GetType().FullName}' is not registered. " +
+                "Call EventFilterRegistry.Register<T>() on both sides.");
+
+        if (filter is CombinedEventFilter combined && combined.EventFilters != null)
+        {
+            foreach (var inner in combined.EventFilters)
+                inner.EnsureRegistered();
+        }
     }
 
     /// <summary>

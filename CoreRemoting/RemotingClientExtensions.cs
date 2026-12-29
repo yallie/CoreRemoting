@@ -108,6 +108,10 @@ internal static class RemotingClientExtensions
         // and auto-attaches SessionEventFilter for session-bound events as needed
         var filter = delegateArg.WithAutoSessionFilter();
 
+        // validate filter registration before mutating client state
+        // (prevents phantom entries in the delegate registry and replay)
+        filter.EnsureRegistered();
+
         var remoteDelegateInfo =
             new RemoteDelegateInfo(
                 handlerKey: client.ClientDelegateRegistry.RegisterClientDelegate(delegateArg, owner),

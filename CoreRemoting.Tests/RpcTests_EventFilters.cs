@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
+using System.Runtime.Serialization;
 using System.Threading.Tasks;
 using CoreRemoting.RemoteDelegates;
 using CoreRemoting.RemoteDelegates.EventFilters;
@@ -38,6 +39,11 @@ public partial class RpcTests
     {
         public bool AllowInvocation(params object[] parameters) =>
             throw new InvalidOperationException("filter threw");
+    }
+
+    private class UnregisteredFilter : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) => true;
     }
 
     [Fact]
@@ -518,5 +524,63 @@ public partial class RpcTests
         Assert.Equal(1, target1.Counter.Value);
 
         CheckServerErrorCount();
+    }
+
+    [Fact]
+    [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
+    public async Task Unregistered_filter_throws_on_subscribe_without_polluting_state()
+    {
+        using var ctx = ValidationSyncContext.Install();
+        using var client = CreateConnectedClient();
+
+        var proxy = client.CreateProxy<ITestService>(EventFilterServiceName);
+        var hub = _serverFixture.Server.ServiceRegistry
+            .GetServiceRegistration(EventFilterServiceName).EventHub;
+
+        EventHandler<HeavyweightObjectSimulator> handler = (s, e) => { };
+
+        Assert.Throws<SerializationException>(() =>
+            proxy.HeavyEvent += handler.AddFilter(new UnregisteredFilter(), filterLocally: false));
+
+        // no subscription reached the server
+        Assert.Equal(0, hub.GetHandlerCount(nameof(ITestService.HeavyEvent)));
+
+        // client-side registry must not have the phantom entry either;
+        // a subsequent valid subscription with the same handler works and fires once
+        var count = new AsyncCounter();
+        EventHandler<HeavyweightObjectSimulator> handler2 = (s, e) => count++;
+        proxy.HeavyEvent += handler2.AddFilter(new AllowAllEventFilter(), filterLocally: false);
+
+        await WaitUntilAsync(
+            () => hub.GetHandlerCount(nameof(ITestService.HeavyEvent)) == 1,
+            TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+
+        proxy.FireHeavyEvents(0);
+        await count.WaitForValue(1).Timeout(5).ConfigureAwait(false);
+        Assert.Equal(1, count.Value);
+
+        // no double-fire
+        Assert.False(await count.WaitForValue(2).Expire(0.5).ConfigureAwait(false));
+        Assert.Equal(1, count.Value);
+
+        CheckServerErrorCount();
+    }
+
+    [Fact]
+    public void Unregistered_filter_inside_combined_filter_throws()
+    {
+        var filter = new AllowAllEventFilter()
+            .Combine(new UnregisteredFilter());
+
+        Assert.Throws<SerializationException>(filter.EnsureRegistered);
+    }
+
+    [Fact]
+    public void Registered_filter_passes_EnsureRegistered()
+    {
+        var filter = new AllowAllEventFilter()
+            .Combine(new SessionEventFilter());
+
+        filter.EnsureRegistered(); // doesn't throw
     }
 }
