@@ -19,18 +19,25 @@ public partial class RpcTests
     {
         EventFilterRegistry.Register<DenyAllEventFilter>();
         EventFilterRegistry.Register<AllowAllEventFilter>();
+        EventFilterRegistry.Register<ThrowingEventFilter>();
     }
 
     // used by callback-filter tests; Action<string> callbacks have one parameter,
     // so SessionEventFilter (which requires two) cannot be used as deny-all
-    internal class DenyAllEventFilter : IEventFilter
+    public class DenyAllEventFilter : IEventFilter
     {
         public bool AllowInvocation(params object[] parameters) => false;
     }
 
-    internal class AllowAllEventFilter : IEventFilter
+    public class AllowAllEventFilter : IEventFilter
     {
         public bool AllowInvocation(params object[] parameters) => true;
+    }
+
+    public class ThrowingEventFilter : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) =>
+            throw new InvalidOperationException("filter threw");
     }
 
     [Fact]
@@ -372,6 +379,96 @@ public partial class RpcTests
         var invoked = await count.WaitForValue(1).Expire(1).ConfigureAwait(false);
         Assert.False(invoked);
         Assert.Equal(0, count.Value);
+
+        CheckServerErrorCount();
+    }
+
+    [Fact]
+    [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
+    public async Task Throwing_filter_does_not_prevent_other_subscribers_from_receiving_event()
+    {
+        using var ctx = ValidationSyncContext.Install();
+        using var client1 = CreateConnectedClient();
+        using var client2 = CreateConnectedClient();
+
+        var proxy1 = client1.CreateProxy<ITestService>(EventFilterServiceName);
+        var proxy2 = client2.CreateProxy<ITestService>(EventFilterServiceName);
+        var hub = _serverFixture.Server.ServiceRegistry
+            .GetServiceRegistration(EventFilterServiceName).EventHub;
+
+        var count1 = new AsyncCounter();
+        var count2 = new AsyncCounter();
+
+        EventHandler<HeavyweightObjectSimulator> h1 = (s, e) => count1++;
+        EventHandler<HeavyweightObjectSimulator> h2 = (s, e) => count2++;
+
+        proxy1.HeavyEvent += h1.AddFilter(new ThrowingEventFilter(), filterLocally: false);
+        proxy2.HeavyEvent += h2.AddFilter(new AllowAllEventFilter(), filterLocally: false);
+
+        await WaitUntilAsync(
+            () => hub.GetHandlerCount(nameof(ITestService.HeavyEvent)) == 2,
+            TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+
+        // save server error state so this test doesn't pollute ServerErrorCount for other tests
+        var savedCount = _serverFixture.ServerErrorCount;
+        var savedError = _serverFixture.LastServerError;
+
+        try
+        {
+            // FireHeavyEvents must complete (no exception) and reach client2
+            proxy1.FireHeavyEvents(0);
+
+            await count2.WaitForValue(1).Timeout(5).ConfigureAwait(false);
+            Assert.Equal(1, count2.Value);
+            Assert.Equal(0, count1.Value);
+
+            // the throwing filter should have triggered OnError on the server
+            Assert.True(_serverFixture.ServerErrorCount > savedCount);
+        }
+        finally
+        {
+            _serverFixture.ServerErrorCount = savedCount;
+            _serverFixture.LastServerError = savedError;
+        }
+    }
+
+    [Fact]
+    [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
+    public void Throwing_filter_in_callback_does_not_propagate_to_service()
+    {
+        using var ctx = ValidationSyncContext.Install();
+        using var client = CreateConnectedClient();
+
+        var proxy = client.CreateProxy<ITestService>(EventFilterServiceName);
+
+        var count = new AsyncCounter();
+        Action<string> callback = s => count++;
+
+        var savedCount = _serverFixture.ServerErrorCount;
+        var savedError = _serverFixture.LastServerError;
+
+        try
+        {
+            // filterLocally=false: server-side check runs in the callback proxy closure;
+            // AllowInvocationSafe catches the throw and treats it as deny
+            var ex = Record.Exception(() =>
+                proxy.TestMethodWithDelegateArg(
+                    callback.AddFilter(new ThrowingEventFilter(), filterLocally: false)));
+
+            // the service must not see the exception from the filter
+            Assert.Null(ex);
+
+            // the callback must not be invoked (fail closed)
+            Assert.Equal(0, count.Value);
+
+            // the throwing filter should have triggered OnError on the server
+            Assert.True(_serverFixture.ServerErrorCount > savedCount);
+        }
+        finally
+        {
+            _serverFixture.ServerErrorCount = savedCount;
+            _serverFixture.LastServerError = savedError;
+        }
 
         CheckServerErrorCount();
     }

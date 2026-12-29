@@ -324,7 +324,7 @@ public class ServiceEventHub
                 var filter = entry.Value.Filter;
 
                 // filter is checked synchronously on the event source thread
-                if (filter != null && !filter.AllowInvocation(arguments))
+                if (!entry.Value.Filter.AllowInvocationSafe(arguments))
                     continue;
 
                 // an entry may represent multiple subscriptions of the same handler key,

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using Castle.MicroKernel.ComponentActivator;
@@ -73,7 +74,6 @@ public static class ExceptionExtensions
         return ex;
     }
 
-
     /// <summary>
     /// Returns the most inner exception.
     /// </summary>
@@ -83,5 +83,27 @@ public static class ExceptionExtensions
             ex = ex.InnerException;
 
         return ex;
+    }
+
+    /// <summary>
+    /// Reports the exception as a server error. If the code runs inside an RPC call,
+    /// the exception is routed to the owning <see cref="RemotingServer"/>'s
+    /// <c>Error</c> event; otherwise it falls back to <see cref="Trace.TraceWarning(string)"/>.
+    /// </summary>
+    /// <param name="exception">The exception to report.</param>
+    /// <param name="message">Optional message for the wrapping <see cref="RemotingException"/>.</param>
+    internal static void ReportServerError(this Exception exception, string message = null)
+    {
+        if (exception == null)
+            return;
+
+        var error = message == null
+            ? exception
+            : new RemotingException(message, innerEx: exception);
+
+        if (RemotingSession.Current?.Server is RemotingServer server)
+            server.OnError(error);
+        else
+            Trace.TraceWarning(error.ToString());
     }
 }

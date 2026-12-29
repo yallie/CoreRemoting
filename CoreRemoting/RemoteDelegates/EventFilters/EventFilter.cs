@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using CoreRemoting.Serialization;
 
 namespace CoreRemoting.RemoteDelegates.EventFilters;
 
@@ -184,5 +185,26 @@ public static class EventFilter
         }
 
         return _bindings.TryGetValue(handler, out filter);
+    }
+
+    /// <summary>
+    /// Checks if the given filter allows event handler invocation.
+    /// </summary>
+    /// <param name="filter">Event filter, or null.</param>
+    /// <param name="args">Event arguments.</param>
+    internal static bool AllowInvocationSafe(this IEventFilter filter, params object[] args)
+    {
+        if (filter == null)
+            return true;
+
+        try
+        {
+            return filter.AllowInvocation(args);
+        }
+        catch (Exception ex)
+        {
+            ex.ReportServerError($"Event filter '{filter.GetType().FullName}' threw in AllowInvocation.");
+            return false;
+        }
     }
 }

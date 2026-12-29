@@ -6,6 +6,7 @@ using System.Security;
 using System.Threading.Tasks;
 using System.Timers;
 using CoreRemoting.Channels;
+using CoreRemoting.Serialization;
 
 namespace CoreRemoting;
 
@@ -97,11 +98,11 @@ public class SessionRepository : ISessionRepository
                 await RemoveSession(inactiveSessionId)
                     .ConfigureAwait(false);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 // ignored: an exception escaping this async void timer callback would terminate the process,
                 // and the remaining inactive sessions must still be swept
-                // TODO: dispatch the exception
+                ex.ReportServerError($"Error removing inactive session: {inactiveSessionId}.");
             }
         }
     }

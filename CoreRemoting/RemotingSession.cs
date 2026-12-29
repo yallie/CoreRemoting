@@ -1150,7 +1150,7 @@ public sealed class RemotingSession : IAsyncDisposable
         var delegateProxy =
             _delegateProxyFactory.Create(delegateType, delegateArgs =>
             {
-                if (resolvedFilter != null && !resolvedFilter.AllowInvocation(delegateArgs))
+                if (!resolvedFilter.AllowInvocationSafe(delegateArgs))
                     return null;
 
                 return RemoteDelegateInvocation
@@ -1288,20 +1288,20 @@ public sealed class RemotingSession : IAsyncDisposable
                 _server.Serializer.Serialize(wireMessage))
                     .ConfigureAwait(false);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // ignored
-            // TODO: dispatch the exception
+            ex.ReportServerError("Error sending session_closed message.");
         }
 
         try
         {
             BeforeDispose?.Invoke();
         }
-        catch (Exception)
+        catch (Exception ex)
         {
             // ignored
-            // TODO: dispatch the exception
+            ex.ReportServerError("Error executing BeforeDispose event handler.");
         }
 
         _keyPair?.Dispose();
