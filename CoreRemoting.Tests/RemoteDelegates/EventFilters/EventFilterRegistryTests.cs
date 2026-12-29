@@ -18,6 +18,37 @@ public class EventFilterRegistryTests
         public bool AllowInvocation(params object[] parameters) => true;
     }
 
+    private class FilterForRegisterNameTest : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) => true;
+    }
+
+    private class FilterForSameTypeDifferentNameTest : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) => true;
+    }
+
+    private class FilterForNameCollisionTest1 : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) => true;
+    }
+
+    private class FilterForNameCollisionTest2 : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) => true;
+    }
+
+    private class FilterForIdempotentTest : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) => true;
+    }
+
+    private class FilterWithoutDefaultCtor : IEventFilter
+    {
+        public FilterWithoutDefaultCtor(int _) { }
+        public bool AllowInvocation(params object[] parameters) => true;
+    }
+
     [Fact]
     public void Built_in_filter_types_are_registered()
     {
@@ -63,6 +94,13 @@ public class EventFilterRegistryTests
     }
 
     [Fact]
+    public void Register_throws_for_type_without_parameterless_constructor()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            EventFilterRegistry.Register(typeof(FilterWithoutDefaultCtor)));
+    }
+
+    [Fact]
     public void GetType_throws_on_unregistered_type()
     {
         Assert.Throws<SerializationException>(() =>
@@ -105,5 +143,56 @@ public class EventFilterRegistryTests
 
         Assert.Contains(typeof(SessionEventFilter), types);
         Assert.Contains(typeof(CombinedEventFilter), types);
+    }
+
+    [Fact]
+    public void Register_with_name_registers_type_under_name()
+    {
+        EventFilterRegistry.Register<FilterForRegisterNameTest>("my-custom");
+
+        Assert.True(EventFilterRegistry.IsRegistered(typeof(FilterForRegisterNameTest)));
+        Assert.Equal("my-custom", EventFilterRegistry.GetFilterName(typeof(FilterForRegisterNameTest)));
+        Assert.Equal(typeof(FilterForRegisterNameTest), EventFilterRegistry.GetFilterType("my-custom"));
+    }
+
+    [Fact]
+    public void Register_same_type_with_different_name_throws()
+    {
+        EventFilterRegistry.Register<FilterForSameTypeDifferentNameTest>("name-1");
+
+        Assert.Throws<InvalidOperationException>(() =>
+            EventFilterRegistry.Register<FilterForSameTypeDifferentNameTest>("name-2"));
+    }
+
+    [Fact]
+    public void Register_different_type_with_same_name_throws()
+    {
+        EventFilterRegistry.Register<FilterForNameCollisionTest1>("shared-name");
+
+        Assert.Throws<InvalidOperationException>(() =>
+            EventFilterRegistry.Register<FilterForNameCollisionTest2>("shared-name"));
+    }
+
+    [Fact]
+    public void Register_same_type_same_name_is_idempotent()
+    {
+        EventFilterRegistry.Register<FilterForIdempotentTest>("idempotent-name");
+        EventFilterRegistry.Register<FilterForIdempotentTest>("idempotent-name");
+
+        Assert.Equal("idempotent-name", EventFilterRegistry.GetFilterName(typeof(FilterForIdempotentTest)));
+    }
+
+    [Fact]
+    public void Built_in_filters_use_short_names()
+    {
+        Assert.Equal("session", EventFilterRegistry.GetFilterName(typeof(SessionEventFilter)));
+        Assert.Equal("combined", EventFilterRegistry.GetFilterName(typeof(CombinedEventFilter)));
+    }
+
+    [Fact]
+    public void Register_non_filter_type_throws()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            EventFilterRegistry.Register(typeof(string)));
     }
 }
