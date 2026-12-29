@@ -120,7 +120,7 @@ public class SqlTableFilter : EventFilterBase<SqlTraceEventArgs>
     {
         if (args == null) return false;
         if (string.IsNullOrEmpty(TableName)) return true;
-        return args.Sql.Contains(TableName, StringComparison.OrdinalIgnoreCase);
+        return args.Sql?.Contains(TableName, StringComparison.OrdinalIgnoreCase) ?? false;
     }
 }
 ```
@@ -160,4 +160,5 @@ The registry uses `Type.FullName` as the wire key by default. Two filter types w
 ### Notes and limitations
 
 - **Filters are pure predicates.** `AllowInvocation` should not modify the event arguments — the same argument array is shared by all subscriptions for that event, so mutating it from one filter would affect the others.
+- **Callback delegates** (client delegates passed as method parameters, see [Events and Callbacks](Events-and-Callbacks)) also support server-side filtering just like event handlers.
 - **Generic filter types** (`MyFilter<T>`) are not supported — use non-generic filter types.

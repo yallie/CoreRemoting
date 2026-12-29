@@ -1134,7 +1134,9 @@ public sealed class RemotingSession : IAsyncDisposable
             return false;
         }
 
-        filter = remoteDelegateInfo.Filter;
+        // resolve auto-attached session filter placeholders against the current session
+        var resolvedFilter = remoteDelegateInfo.Filter?.ResolveAutoSessionFilter(_sessionId);
+        filter = resolvedFilter;
 
         if (_delegateProxyCache.TryGetValue(remoteDelegateInfo.HandlerKey, out var value))
         {
@@ -1147,11 +1149,16 @@ public sealed class RemotingSession : IAsyncDisposable
         // forge a delegate proxy and initiate remote delegate invocation, when it is invoked
         var delegateProxy =
             _delegateProxyFactory.Create(delegateType, delegateArgs =>
-                RemoteDelegateInvocation
+            {
+                if (resolvedFilter != null && !resolvedFilter.AllowInvocation(delegateArgs))
+                    return null;
+
+                return RemoteDelegateInvocation
                     .InvokeRemoteDelegate(
                         delegateType: delegateType,
                         handlerKey: remoteDelegateInfo.HandlerKey,
-                        remoteDelegateArguments: delegateArgs));
+                        remoteDelegateArguments: delegateArgs);
+            });
 
         _delegateProxyCache.TryAdd(remoteDelegateInfo.HandlerKey, delegateProxy);
 

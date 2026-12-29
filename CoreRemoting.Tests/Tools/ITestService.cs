@@ -33,6 +33,8 @@ public interface ITestService : IBaseService
 
     int FireHeavyEvents(params int[] delays);
 
+    void TestMethodWithSessionDelegateArg(EventHandler<SessionEventArgs> callback, Guid sessionId);
+
     [OneWay]
     void OneWayMethod();
 

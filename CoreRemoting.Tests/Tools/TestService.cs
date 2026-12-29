@@ -80,6 +80,11 @@ public class TestService : ITestService
         SessionEvent?.Invoke(null, new SessionEventArgs());
     }
 
+    public void TestMethodWithSessionDelegateArg(EventHandler<SessionEventArgs> callback, Guid sessionId)
+    {
+        callback(null, new SessionEventArgs(sessionId));
+    }
+
     public void OneWayMethod()
     {
         OneWayMethodFake?.Invoke();

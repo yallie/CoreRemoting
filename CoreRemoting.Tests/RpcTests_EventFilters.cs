@@ -15,6 +15,24 @@ public partial class RpcTests
 {
     private const string EventFilterServiceName = "TestService_Singleton_Service";
 
+    static RpcTests()
+    {
+        EventFilterRegistry.Register<DenyAllEventFilter>();
+        EventFilterRegistry.Register<AllowAllEventFilter>();
+    }
+
+    // used by callback-filter tests; Action<string> callbacks have one parameter,
+    // so SessionEventFilter (which requires two) cannot be used as deny-all
+    internal class DenyAllEventFilter : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) => false;
+    }
+
+    internal class AllowAllEventFilter : IEventFilter
+    {
+        public bool AllowInvocation(params object[] parameters) => true;
+    }
+
     [Fact]
     [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
     public async Task Subscribe_with_SessionEventFilter_stores_filter_on_server()
@@ -275,6 +293,85 @@ public partial class RpcTests
         Assert.Equal(1, count2.Value);
         Assert.False(await count1.WaitForValue(2).Expire(0.5).ConfigureAwait(false));
         Assert.Equal(1, count1.Value);
+
+        CheckServerErrorCount();
+    }
+
+    [Fact]
+    [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
+    public async Task Callback_with_deny_filter_and_filterLocally_false_is_not_invoked()
+    {
+        using var ctx = ValidationSyncContext.Install();
+        using var client = CreateConnectedClient();
+
+        var proxy = client.CreateProxy<ITestService>(EventFilterServiceName);
+
+        var count = new AsyncCounter();
+        Action<string> callback = s => count++;
+
+        // filterLocally=false: only server-side filtering can stop the invocation;
+        // the filter is extracted on the client (MapDelegateArgument) and sent with the
+        // subscription, but currently ProcessRpcMessage drops it for non-event-accessor
+        // methods, so the callback is still invoked
+        proxy.TestMethodWithDelegateArg(
+            callback.AddFilter(new DenyAllEventFilter(), filterLocally: false));
+
+        var invoked = await count.WaitForValue(1).Expire(1).ConfigureAwait(false);
+        Assert.False(invoked);
+        Assert.Equal(0, count.Value);
+
+        CheckServerErrorCount();
+    }
+
+    [Fact]
+    [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
+    public async Task Callback_with_allow_filter_and_filterLocally_false_is_invoked()
+    {
+        using var ctx = ValidationSyncContext.Install();
+        using var client = CreateConnectedClient();
+
+        var proxy = client.CreateProxy<ITestService>(EventFilterServiceName);
+
+        var count = new AsyncCounter();
+        Action<string> callback = s => count++;
+
+        // filterLocally=false: server-side check must allow the invocation
+        proxy.TestMethodWithDelegateArg(
+            callback.AddFilter(new AllowAllEventFilter(), filterLocally: false));
+
+        await count.WaitForValue(1).Timeout(5).ConfigureAwait(false);
+        Assert.Equal(1, count.Value);
+
+        CheckServerErrorCount();
+    }
+
+    [Fact]
+    [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
+    public async Task Callback_with_session_bound_args_auto_attached_filter_isolates_by_session()
+    {
+        using var ctx = ValidationSyncContext.Install();
+        using var client = CreateConnectedClient();
+
+        var proxy = client.CreateProxy<ITestService>(EventFilterServiceName);
+
+        var count = new AsyncCounter();
+        EventHandler<SessionEventArgs> callback = (_, args) => count++;
+
+        // no explicit filter: auto-attach adds SessionEventFilter placeholder
+        // because the callback parameter is SessionEventArgs
+        var differentSessionId = Guid.NewGuid();
+        Assert.NotEqual(client.SessionId, differentSessionId);
+
+        proxy.TestMethodWithSessionDelegateArg(callback, differentSessionId);
+
+        // expected: callback NOT invoked — auto-attached SessionEventFilter should resolve
+        // to SessionEventFilter(client's session) and reject args from a different session
+        //
+        // actual: placeholder IsAutoAttached returns true (never resolved for callbacks),
+        // callback is invoked
+        var invoked = await count.WaitForValue(1).Expire(1).ConfigureAwait(false);
+        Assert.False(invoked);
+        Assert.Equal(0, count.Value);
 
         CheckServerErrorCount();
     }
