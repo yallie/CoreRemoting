@@ -40,26 +40,10 @@ internal class FilteredSystemEventHandler : IFilteredEventHandler
 
     internal void Invoke(object sender, EventArgs args)
     {
-        if (FilterLocally)
-        {
-            // filter event at the client-side, if invoked locally
-            var newArgs = new object[] { sender, args };
-            if (EventFilter != null && !EventFilter.AllowInvocation(newArgs))
-            {
-                return;
-            }
+        if (FilterLocally && EventFilter != null && !EventFilter.AllowInvocation(sender, args))
+            return;
 
-            if (!ReferenceEquals(newArgs[1], args))
-            {
-                args = newArgs[1] as EventArgs;
-            }
-        }
-
-        // invoke client handler
-        if (EventHandler != null)
-        {
-            EventHandler(sender, args);
-        }
+        EventHandler?.Invoke(sender, args);
     }
 
     /// <summary>
