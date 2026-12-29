@@ -26,9 +26,9 @@ internal class FilteredCustomHandler<TDelegate> : IFilteredEventHandler where TD
         FilterLocally = filterLocally;
         TypedInvoke = BuildTypedInvoke();
 
-        // bind the filter to the compiled delegate instance — this is what the user
-        // will actually pass to +=, so MapArguments can look it up via CWT
-        EventFilters.EventFilter.Bind(TypedInvoke, EventFilter);
+        // bind the wrapper to the compiled delegate instance — this is what the user
+        // will actually pass to +=, so the chain can be walked during MapArguments
+        EventFilters.EventFilter.Bind(TypedInvoke, this);
     }
 
     private void ExtractSourceHandler(TDelegate eventHandler, out TDelegate sourceHandler, out IEventFilter sourceFilter)
@@ -39,11 +39,24 @@ internal class FilteredCustomHandler<TDelegate> : IFilteredEventHandler where TD
         sourceHandler = eventHandler;
         sourceFilter = default;
 
-        while (sourceHandler.Target is IFilteredEventHandler)
+        while (sourceHandler != null)
         {
-            var filtered = sourceHandler.Target as IFilteredEventHandler;
-            sourceHandler = filtered.EventHandler as TDelegate;
-            sourceFilter = filtered.EventFilter.Combine(sourceFilter);
+            // EventHandler / EventHandler<T> wrappers are discoverable via Target
+            var wrapper = sourceHandler.Target as IFilteredEventHandler;
+
+            // custom delegate wrappers are discoverable via CWT
+            if (wrapper == null)
+                EventFilters.EventFilter.TryGetBoundWrapper(sourceHandler, out wrapper);
+
+            if (wrapper == null)
+                break;
+
+            var inner = wrapper.EventHandler as TDelegate;
+            if (inner == null)
+                break;
+
+            sourceHandler = inner;
+            sourceFilter = wrapper.EventFilter.Combine(sourceFilter);
         }
     }
 

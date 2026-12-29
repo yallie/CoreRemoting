@@ -19,6 +19,19 @@ public class EventFilterExtensionsTests
     private delegate void CustomDelegateWithSessionInFirstPosition(SessionEventArgs args, int x);
     private delegate void CustomDelegateWithoutSession(object sender, EventArgs args);
 
+    private class TestFilteredEventHandler : IFilteredEventHandler
+    {
+        public TestFilteredEventHandler(IEventFilter filter, Delegate handler = null)
+        {
+            EventFilter = filter;
+            EventHandler = handler;
+        }
+
+        public Delegate EventHandler { get; }
+        public IEventFilter EventFilter { get; }
+        public bool FilterLocally { get; set; }
+    }
+
     // --- GetFilter ---
 
     [Fact]
@@ -361,33 +374,35 @@ public class EventFilterExtensionsTests
         Assert.True(sessionFilter.IsAutoAttached);
     }
 
-    // --- TryGetBoundFilter ---
+    // --- TryGetBoundWrapper ---
 
     [Fact]
-    public void TryGetBoundFilter_returns_false_for_null()
+    public void TryGetBoundWrapper_returns_false_for_null()
     {
-        Assert.False(EventFilter.TryGetBoundFilter(null, out var filter));
-        Assert.Null(filter);
+        Assert.False(EventFilter.TryGetBoundWrapper(null, out var wrapper));
+        Assert.Null(wrapper);
     }
 
     [Fact]
-    public void TryGetBoundFilter_returns_false_for_unbound_delegate()
+    public void TryGetBoundWrapper_returns_false_for_unbound_delegate()
     {
         Action a = () => { };
-        Assert.False(EventFilter.TryGetBoundFilter(a, out var filter));
-        Assert.Null(filter);
+        Assert.False(EventFilter.TryGetBoundWrapper(a, out var wrapper));
+        Assert.Null(wrapper);
     }
 
     [Fact]
-    public void Bind_and_TryGetBoundFilter_round_trip()
+    public void Bind_and_TryGetBoundWrapper_round_trip()
     {
         Action a = () => { };
         var filter = new SessionEventFilter();
+        var wrapper = new TestFilteredEventHandler(filter, a);
 
-        EventFilter.Bind(a, filter);
+        EventFilter.Bind(a, wrapper);
 
-        Assert.True(EventFilter.TryGetBoundFilter(a, out var retrieved));
-        Assert.Same(filter, retrieved);
+        Assert.True(EventFilter.TryGetBoundWrapper(a, out var retrieved));
+        Assert.Same(wrapper, retrieved);
+        Assert.Same(filter, retrieved.EventFilter);
     }
 
     [Fact]
@@ -396,12 +411,15 @@ public class EventFilterExtensionsTests
         Action a = () => { };
         var filter1 = new SessionEventFilter();
         var filter2 = new AllowAllFilter();
+        var wrapper1 = new TestFilteredEventHandler(filter1, a);
+        var wrapper2 = new TestFilteredEventHandler(filter2, a);
 
-        EventFilter.Bind(a, filter1);
-        EventFilter.Bind(a, filter2);
+        EventFilter.Bind(a, wrapper1);
+        EventFilter.Bind(a, wrapper2);
 
-        Assert.True(EventFilter.TryGetBoundFilter(a, out var retrieved));
-        Assert.Same(filter2, retrieved);
+        Assert.True(EventFilter.TryGetBoundWrapper(a, out var retrieved));
+        Assert.Same(wrapper2, retrieved);
+        Assert.Same(filter2, retrieved.EventFilter);
     }
 
     private static bool FilterContainsSessionId(IEventFilter filter, Guid id)
@@ -413,5 +431,48 @@ public class EventFilterExtensionsTests
             return cf.EventFilters.Any(f => FilterContainsSessionId(f, id));
 
         return false;
+    }
+
+    // --- Chained custom filters ---
+
+    [Fact]
+    public void Chained_AddFilter_on_custom_delegate_preserves_all_filters()
+    {
+        Action<int> a = x => { };
+        var f1 = new SessionEventFilter(Guid.NewGuid());
+        var f2 = new AllowAllFilter();
+
+        var chained = a.AddFilter(f1).AddFilter(f2);
+
+        var filter = chained.GetFilter();
+        Assert.NotNull(filter);
+        Assert.True(filter.Contains<SessionEventFilter>());
+        Assert.True(filter.Contains<AllowAllFilter>());
+    }
+
+    [Fact]
+    public void Chained_AddFilter_on_custom_delegate_preserves_inner_handler()
+    {
+        var called = 0;
+        Action<int> a = x => called = x;
+
+        var chained = a.AddFilter(new AllowAllFilter()).AddFilter(new AllowAllFilter());
+        chained(42);
+
+        Assert.Equal(42, called);
+    }
+
+    [Fact]
+    public void GetFilter_for_custom_delegate_returns_combined_chain()
+    {
+        Action<int> a = x => { };
+        var f1 = new SessionEventFilter(Guid.NewGuid());
+        var f2 = new AllowAllFilter();
+
+        var chained = a.AddFilter(f1).AddFilter(f2);
+        var filter = chained.GetFilter();
+
+        Assert.IsType<CombinedEventFilter>(filter);
+        Assert.Equal(2, ((CombinedEventFilter)filter).EventFilters.Length);
     }
 }

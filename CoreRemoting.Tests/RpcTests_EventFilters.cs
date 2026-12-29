@@ -583,4 +583,31 @@ public partial class RpcTests
 
         filter.EnsureRegistered(); // doesn't throw
     }
+
+    [Fact]
+    [SuppressMessage("Usage", "xUnit1030:Do not call ConfigureAwait in test method", Justification = "<Pending>")]
+    public async Task Chained_custom_delegate_filters_both_reach_server()
+    {
+        using var ctx = ValidationSyncContext.Install();
+        using var client = CreateConnectedClient();
+
+        var proxy = client.CreateProxy<ITestService>(EventFilterServiceName);
+        var hub = _serverFixture.Server.ServiceRegistry
+            .GetServiceRegistration(EventFilterServiceName).EventHub;
+
+        ServerEventHandler handler = s => { };
+        var f1 = new SessionEventFilter(Guid.NewGuid());
+        var f2 = new AllowAllEventFilter();
+
+        proxy.CustomDelegateEvent += handler.AddFilter(f1).AddFilter(f2);
+
+        await WaitUntilAsync(
+            () => hub.GetHandlerCount(nameof(ITestService.CustomDelegateEvent)) == 1,
+            TimeSpan.FromSeconds(20)).ConfigureAwait(false);
+
+        var filter = hub.GetFilters(nameof(ITestService.CustomDelegateEvent)).Single();
+        Assert.NotNull(filter);
+        Assert.True(filter.Contains<SessionEventFilter>());
+        Assert.True(filter.Contains<AllowAllEventFilter>());
+    }
 }

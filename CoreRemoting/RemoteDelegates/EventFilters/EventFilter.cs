@@ -24,9 +24,11 @@ public static class EventFilter
         "The filter is likely cyclic.";
 
     /// <summary>
-    /// Custom delegate-based event filter bindings.
+    /// Custom delegate-based filtered event handler bindings.
+    /// The wrapper is stored (not just the filter) so the chain of filters can be
+    /// walked even when the compiled delegate's Target is a JIT closure.
     /// </summary>
-    private static readonly ConditionalWeakTable<Delegate, IEventFilter> _bindings = new();
+    private static readonly ConditionalWeakTable<Delegate, IFilteredEventHandler> _bindings = new();
 
     /// <summary>
     /// Combines several event filters into one filter.
@@ -73,11 +75,11 @@ public static class EventFilter
         if (eventHandler == null)
             return null;
 
-        if (eventHandler.Target is IFilteredEventHandler wrapper)
-            return wrapper.EventFilter;
+        if (eventHandler.Target is IFilteredEventHandler targetWrapper)
+            return targetWrapper.EventFilter;
 
-        if (TryGetBoundFilter(eventHandler, out var bound))
-            return bound;
+        if (TryGetBoundWrapper(eventHandler, out var boundWrapper))
+            return boundWrapper.EventFilter;
 
         return null;
     }
@@ -234,29 +236,29 @@ public static class EventFilter
     }
 
     /// <summary>
-    /// Binds an event filter to the given delegate instance via a weak table.
+    /// Binds a filtered event handler wrapper to the given delegate instance via a weak table.
     /// </summary>
-    internal static void Bind(Delegate handler, IEventFilter filter)
+    internal static void Bind(Delegate handler, IFilteredEventHandler wrapper)
     {
         if (handler == null) throw new ArgumentNullException(nameof(handler));
-        if (filter == null) throw new ArgumentNullException(nameof(filter));
+        if (wrapper == null) throw new ArgumentNullException(nameof(wrapper));
 
         _bindings.Remove(handler);
-        _bindings.Add(handler, filter);
+        _bindings.Add(handler, wrapper);
     }
 
     /// <summary>
-    /// Tries to get the filter bound to the given delegate instance.
+    /// Tries to get the filtered event handler wrapper bound to the given delegate instance.
     /// </summary>
-    internal static bool TryGetBoundFilter(Delegate handler, out IEventFilter filter)
+    internal static bool TryGetBoundWrapper(Delegate handler, out IFilteredEventHandler wrapper)
     {
         if (handler == null)
         {
-            filter = null;
+            wrapper = null;
             return false;
         }
 
-        return _bindings.TryGetValue(handler, out filter);
+        return _bindings.TryGetValue(handler, out wrapper);
     }
 
     /// <summary>
